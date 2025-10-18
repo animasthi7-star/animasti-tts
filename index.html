@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Animasti TTS</title>
+<style>
+    body { font-family: 'Segoe UI', Arial, sans-serif; background: linear-gradient(to right, #f0f2f5, #e6f0ff); padding: 20px; text-align: center; }
+    h1 { color: #333; margin-bottom: 20px; }
+    .container { background: #fff; border-radius: 15px; padding: 30px; max-width: 700px; margin: auto; box-shadow: 0 8px 20px rgba(0,0,0,0.1); }
+    textarea { width: 90%; padding: 15px; font-size: 16px; border-radius: 10px; border: 1px solid #ccc; margin-bottom: 20px; resize: none; }
+    select, input[type=range], button { padding: 10px 15px; margin: 10px; border-radius: 8px; border: 1px solid #ccc; font-size: 16px; }
+    button { background-color: #4CAF50; color: white; border: none; cursor: pointer; transition: 0.3s; }
+    button:hover { background-color: #45a049; }
+    audio { margin-top: 20px; width: 90%; border-radius: 8px; }
+    label.slider-label { font-weight: bold; margin-left: 10px; }
+</style>
+</head>
+<body>
+    <div class="container">
+        <h1>Animasti Text-to-Speech</h1>
+
+        <textarea id="text-input" rows="5" placeholder="Type your text here..."></textarea><br>
+
+        <label>Language:</label>
+        <select id="language">
+            <option value="en-US">English</option>
+            <option value="hi-IN">Hindi</option>
+            <option value="te-IN">Telugu</option>
+        </select>
+
+        <label>Voice:</label>
+        <select id="voice">
+            <option value="NEUTRAL">Neutral</option>
+            <option value="MALE">Male</option>
+            <option value="FEMALE">Female</option>
+            <option value="CHILD">Child</option>
+        </select><br>
+
+        <label class="slider-label">Pitch:</label>
+        <input type="range" id="pitch" min="-20" max="20" step="1" value="0">
+
+        <label class="slider-label">Speed:</label>
+        <input type="range" id="speed" min="0.25" max="4.0" step="0.05" value="1.0"><br>
+
+        <button id="speak-btn">Speak</button>
+        <button id="download-btn">Download</button>
+        <button id="pay-btn">Buy Credits</button>
+
+        <audio id="audio-output" controls></audio>
+    </div>
+
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<script>
+const API_BASE_URL = 'http://localhost:5000'; // change this to your deployed backend URL later
+let audioBlob = null;
+
+// Elements
+const languageSelect = document.getElementById('language');
+const voiceSelect = document.getElementById('voice');
+const pitchSlider = document.getElementById('pitch');
+const speedSlider = document.getElementById('speed');
+
+// Restore saved settings
+window.addEventListener('DOMContentLoaded', () => {
+    const savedLanguage = localStorage.getItem('tts_language');
+    const savedVoice = localStorage.getItem('tts_voice');
+    const savedPitch = localStorage.getItem('tts_pitch');
+    const savedSpeed = localStorage.getItem('tts_speed');
+
+    if (savedLanguage) languageSelect.value = savedLanguage;
+    if (savedVoice) voiceSelect.value = savedVoice;
+    if (savedPitch) pitchSlider.value = savedPitch;
+    if (savedSpeed) speedSlider.value = savedSpeed;
+});
+
+// Save settings on change
+[languageSelect, voiceSelect, pitchSlider, speedSlider].forEach(el => {
+    el.addEventListener('change', () => {
+        localStorage.setItem('tts_language', languageSelect.value);
+        localStorage.setItem('tts_voice', voiceSelect.value);
+        localStorage.setItem('tts_pitch', pitchSlider.value);
+        localStorage.setItem('tts_speed', speedSlider.value);
+    });
+});
+
+// ==================== SPEAK BUTTON ====================
+document.getElementById('speak-btn').addEventListener('click', async () => {
+    const text = document.getElementById('text-input').value.trim();
+    if (!text) return alert('Please type something!');
+
+    try {
+        const res = await fetch(`${API_BASE_URL}/api/speak`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                text,
+                language: languageSelect.value,
+                voice: voiceSelect.value,
+                pitch: pitchSlider.value,
+                speed: speedSlider.value
+            })
+        });
+
+        // 👇 NEW DEBUG HELPER
+        if (!res.ok) {
+            const errorText = await res.text();
+            console.error("Server returned error:", res.status, errorText);
+            alert(`Server error (${res.status}): ${errorText}`);
+            return;
+        }
+
+        audioBlob = await res.blob();
+        const audioElement = document.getElementById('audio-output');
+        audioElement.src = URL.createObjectURL(audioBlob);
+        audioElement.play();
+
+    } catch (err) {
+        console.error("Fetch failed:", err);
+        alert("Network/CORS error — open console (F12) to see details.");
+    }
+});
+
+// ==================== DOWNLOAD BUTTON ====================
+document.getElementById('download-btn').addEventListener('click', () => {
+    if (!audioBlob) return alert('Please generate audio first!');
+    const url = URL.createObjectURL(audioBlob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'animasti_tts.mp3';
+    a.click();
+    URL.revokeObjectURL(url);
+});
+
+// ==================== PAYMENT BUTTON ====================
+document.getElementById('pay-btn').addEventListener('click', async () => {
+    const orderResponse = await fetch(`${API_BASE_URL}/api/create_order`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amount: 10 }) // ₹10 example
+    });
+    const order = await orderResponse.json();
+
+    var options = {
+        key: "rzp_test_xxxxx", // Replace with your Razorpay key
+        amount: order.amount,
+        currency: order.currency,
+        name: "Animasti TTS",
+        description: "Purchase credits",
+        order_id: order.id,
+        handler: function (response){
+            alert("Payment Successful: " + response.razorpay_payment_id);
+        },
+        prefill: { name: "User", email: "user@example.com" },
+        theme: { color: "#4CAF50" }
+    };
+    var rzp1 = new Razorpay(options);
+    rzp1.open();
+});
+</script>
+</body>
+</html>

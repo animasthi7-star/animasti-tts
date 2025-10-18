@@ -1,0 +1,4 @@
+google-credentials.json
+venv/
+__pycache__/
+.env
